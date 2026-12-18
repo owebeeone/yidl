@@ -1,0 +1,218 @@
+module validation.family_obligations
+import "PolicyFamilies.yidl" as lib
+export concept FamilyObligations
+
+concept FamilyObligations extends lib.PolicyFamilies {
+    property FieldId: int
+    property FieldKind: str
+    record Declaration { FieldId FieldKind }
+    collection Fields: Declaration identity FieldId many
+
+    obligation PlainOverride(field: Fields) where FieldKind == "field" {
+        subject Selected(field.FieldId)
+        require SuppliedSkipsFactory()
+    }
+
+    obligation ReadOnly(field: Fields) where FieldKind == "const" {
+        subject Selected(field.FieldId)
+        require RejectsReplacement()
+    }
+
+    obligation Lazy(field: Fields) where FieldKind == "static" {
+        subject Selected(field.FieldId)
+        require FirstReadCaches()
+    }
+
+    obligation ManagedWrite(field: Fields) where FieldKind == "managed" {
+        subject Selected(field.FieldId)
+        require GuardedEdit()
+    }
+
+    obligation Temporary(field: Fields) where FieldKind == "transient" {
+        subject Selected(field.FieldId)
+        require NeitherPublishes()
+    }
+
+    obligation TransactionalOwner(field: Fields) where FieldKind == "owned" {
+        subject Selected(field.FieldId)
+        require RejectAndRestore()
+    }
+
+    obligation Immediate(field: Fields) where FieldKind == "binding" {
+        subject Selected(field.FieldId)
+        require InstallsReference()
+    }
+
+    obligation Local(field: Fields) where FieldKind == "local_store" {
+        subject Selected(field.FieldId)
+        require InstanceWrite()
+    }
+
+    obligation InternalInput(field: Fields) where FieldKind == "initvar" {
+        subject Selected(field.FieldId)
+        require HiddenOnce()
+    }
+
+    obligation ClassInput(field: Fields) where FieldKind == "classvar" {
+        subject Selected(field.FieldId)
+        require SharedValue()
+    }
+
+    # The report indexes the obligations. The behaviour under examination
+    # comes from independently materialized Lifecycle contributions.
+    resource Frame = template $[
+        def checked_fields():
+            rows = []
+            astichi_export(rows)
+            astichi_hole(entries)
+            return rows
+    ]$
+    resource Entry = template $[
+        astichi_import(rows)
+        rows.append(astichi_bind_external(field_id))
+    ]$
+    contribution Report = Entry {
+        target entries { build /Root }
+        external field_id = FieldId
+        prove PlainOverride[FieldId] using Policies
+        prove ReadOnly[FieldId] using Policies
+        prove Lazy[FieldId] using Policies
+        prove ManagedWrite[FieldId] using Policies
+        prove Temporary[FieldId] using Policies
+        prove TransactionalOwner[FieldId] using Policies
+        prove Immediate[FieldId] using Policies
+        prove Local[FieldId] using Policies
+        prove InternalInput[FieldId] using Policies
+        prove ClassInput[FieldId] using Policies
+    }
+    matcher Reports(field: Fields) -> contribution {
+        default -> Report
+    }
+    production CheckFields -> composable {
+        root Root = Frame
+        apply entries from field: Fields using Reports
+    }
+    assembly Check = CheckFields
+
+    production Policies -> lean {
+        apply Proofs
+        emit $[
+            namespace Families
+            namespace Fields
+            structure Row where
+              id : Nat
+              kind : String
+              group : Nat
+              heap : Heap
+              inputs : Inputs
+              proposed : Nat
+
+            def FieldId (r : Row) := r.id
+            def FieldKind (r : Row) := r.kind
+            def Valid (_ : Row) : Prop := True
+            end Fields
+
+            structure Subject where
+              p : Inputs
+              i : Nat
+              s : Store
+              v : Nat
+
+            def Selected (r : Fields.Row) (id : Nat) : Subject :=
+              ⟨r.inputs, r.group, r.heap id, r.proposed⟩
+
+            def SuppliedSkipsFactory (x : Subject) : Prop :=
+              StoredDefaultFactoryEvalInitContribution x.p x.i x.s (some x.v) none =
+                ⟨{x.s with cell_value := some x.v},none,none⟩
+
+            theorem Policies.SuppliedSkipsFactory (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "field") : SuppliedSkipsFactory (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              (override x.p x.i x.s x.v none).1
+
+            def RejectsReplacement (x : Subject) : Prop :=
+              ConstFieldProperty.write x.p x.i x.s (some x.v) = ⟨x.s,none,some "AttributeError"⟩
+
+            theorem Policies.RejectsReplacement (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "const") : RejectsReplacement (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              (immutable x.p x.i x.s x.v).1
+
+            def FirstReadCaches (x : Subject) : Prop :=
+              let fresh := {x.s with cell_value := none}
+              let first := StaticDefaultFactoryFieldProperty.read x.p x.i fresh
+              first = ⟨{x.s with cell_value := some x.p.cached, calls := x.s.calls ++ ["cached"]}, some x.p.cached,none⟩ ∧
+                StaticDefaultFactoryFieldProperty.read x.p x.i first.store = first
+
+            theorem Policies.FirstReadCaches (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "static") : FirstReadCaches (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              ⟨(lazyPolicy x.p x.i x.s x.v).1,(lazyPolicy x.p x.i x.s x.v).2.1⟩
+
+            def GuardedEdit (x : Subject) : Prop :=
+              (x.p.active x.i = false → ManagedDefaultFacadeProperty.write x.p x.i x.s (some x.v) =
+                ⟨x.s,none,some "RuntimeError"⟩) ∧
+              ManagedRollback x.p x.i x.s = ⟨clear x.s,none,none⟩
+
+            theorem Policies.GuardedEdit (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "managed") : GuardedEdit (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              ⟨fun off => (transactionAccess x.p x.i x.s x.v off).1, (rollback x.p x.i x.s).1⟩
+
+            def NeitherPublishes (x : Subject) : Prop :=
+              let cleared : Result := ⟨{x.s with cell_working := none},none,none⟩
+              TransientRollback x.p x.i x.s = cleared ∧ TransientApplyPreparedCommit x.p x.i x.s = cleared
+
+            theorem Policies.NeitherPublishes (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "transient") : NeitherPublishes (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              ⟨(rollback x.p x.i x.s).2.2.1, (rollback x.p x.i x.s).2.2.2.trans (rollback x.p x.i x.s).2.2.1⟩
+
+            def RejectAndRestore (x : Subject) : Prop :=
+              (x.p.active x.i = false → OwnedDefaultFacadeProperty.write x.p x.i x.s (some x.v) =
+                ⟨x.s,none,some "RuntimeError"⟩) ∧
+              OwnedRollback x.p x.i x.s = ⟨clear x.s,none,none⟩
+
+            theorem Policies.RejectAndRestore (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "owned") : RejectAndRestore (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              ⟨fun off => (transactionAccess x.p x.i x.s x.v off).2.2.1, (rollback x.p x.i x.s).2.1⟩
+
+            def InstallsReference (x : Subject) : Prop :=
+              BindingFieldProperty.write x.p x.i x.s (some x.v) =
+                ⟨{x.s with cell_value := some x.v},none,none⟩
+
+            theorem Policies.InstallsReference (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "binding") : InstallsReference (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              (plainStorage x.p x.i x.s x.v).2.1
+
+            def InstanceWrite (x : Subject) : Prop :=
+              LocalStoreProperty.write x.p x.i x.s (some x.v) =
+                ⟨{x.s with cell_value := some x.v},none,none⟩
+
+            theorem Policies.InstanceWrite (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "local_store") : InstanceWrite (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              (plainStorage x.p x.i x.s x.v).2.2.1
+
+            def HiddenOnce (x : Subject) : Prop :=
+              InitVarDefaultFactoryEvalNoInitContribution x.p x.i x.s none none =
+                ⟨{x.s with calls := x.s.calls ++ ["seed"]},some x.p.seed,none⟩
+
+            theorem Policies.HiddenOnce (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "initvar") : HiddenOnce (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              (hiddenSeed x.p x.i x.s none none).1
+
+            def SharedValue (x : Subject) : Prop :=
+              ClassVarDefault x.p x.i x.s none (some x.p.fallback) =
+                ⟨x.s,some x.p.fallback,none⟩
+
+            theorem Policies.SharedValue (r : Fields.Row) (_ : Fields.Valid r)
+                (_ : Fields.FieldKind r = "classvar") : SharedValue (Selected r (Fields.FieldId r)) :=
+              let x := Selected r (Fields.FieldId r)
+              (sharedDefault x.p x.i x.s none).1
+        ]$
+    }
+}

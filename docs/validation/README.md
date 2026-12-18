@@ -9,6 +9,7 @@ Subdirectories are fixed up front so contributors know where new artifacts go:
 
 | Directory | Purpose |
 |-----------|---------|
+| [obligations/](obligations/README.md) | Generate Lean proofs from YIDL, exercise the transaction guard and rollback matchers, check factory and lifetime models, and compare recorded examples for ten Lifecycle field policies. |
 | `generated_example/` | Behavioral validation: reference lifecycle vs hand-crafted generated strategies; shared scenario harness entry points live alongside this tree as the study grows. |
 | `field_representability/` | Focused probes for unclear helper kinds or edge cases. |
 | `perf/` | Dedicated performance runners and measurement helpers (same scenarios as behavior, separate execution layer). |

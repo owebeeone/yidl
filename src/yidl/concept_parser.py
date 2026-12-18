@@ -20,6 +20,8 @@ from lark import Token
 from lark import Tree
 from lark.exceptions import UnexpectedInput
 
+from yidl.obligations import ProofPlan
+from yidl.obligation_parser import compile_proofs
 from yidl.capsule.recorded_builder import CapsuleConceptPlan
 from yidl.capsule.recorded_builder import CollectionHandle
 from yidl.capsule.recorded_builder import ComputedCollectionHandle
@@ -104,6 +106,7 @@ class YidlCompiledConcept:
     assembly_edge_definitions: Mapping[str, AssemblyEdgeSpec]
     assembly_edges: Mapping[str, AssemblyEdgeSpec]
     assemblies: Mapping[str, AssemblySpec]
+    proofs: ProofPlan
 
 
 @dataclass(frozen=True, slots=True)
@@ -593,7 +596,20 @@ class _ConceptCompiler:
             composable_productions=composable_productions,
             assembly_edges=assembly_edges,
         )
+        try:
+            proofs = compile_proofs(
+                members,
+                (extension.proofs for extension in self._extensions),
+                self._module.path,
+                collections,
+                lambda rows: self._collection_property_names(plan, rows),
+                self._value,
+                lambda node: _snippet_source(node).source,
+            )
+        except ValueError as exc:
+            raise YidlSymbolError(str(exc)) from exc
         return YidlCompiledConcept(
+            proofs=proofs,
             name=name,
             plan=plan,
             properties=properties,
@@ -643,6 +659,8 @@ class _ConceptCompiler:
             self._local_resources[name] = resource
             return
         if data in {
+            "obligation_decl",
+            "lean_production_decl",
             "matcher_decl",
             "production_decl",
             "composable_production_decl",
@@ -1369,6 +1387,8 @@ class _ConceptCompiler:
         diagnostic = False
 
         for member in _wrapped_children(tree, "contribution_member"):
+            if member.data == "prove_decl":
+                continue
             if member.data == "contribution_as":
                 if seen_as:
                     raise YidlSymbolError(f"contribution {name!r} repeats as")
@@ -2950,6 +2970,8 @@ def _concept_members(tree: Tree) -> tuple[Tree, ...]:
 
 def _declared_member_name(tree: Tree) -> str | None:
     if tree.data in {
+        "obligation_decl",
+        "lean_production_decl",
         "property_decl",
         "record_decl",
         "collection_decl",

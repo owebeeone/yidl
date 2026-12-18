@@ -1,0 +1,175 @@
+# Standalone projection of Lifecycle's default managed setter, one owning class.
+module validation.managed
+
+export concept LifecycleManaged
+
+concept LifecycleManaged {
+    property FieldId: str
+    property FieldName: str
+    property FieldOwner: str
+    property FieldOrder: int
+    property FieldKind: str
+    property TxKeyKey: object
+    property Compare: str
+    property TxIndex: int
+    property CurrentSlotName: str
+    property WorkingSlotName: str
+
+    record LifecycleFieldSpec {
+        FieldId FieldName FieldOwner FieldKind FieldOrder TxKeyKey Compare
+    }
+    record IndexedTransactionalField {
+        FieldId FieldName FieldOwner FieldOrder TxKeyKey Compare
+        TxIndex CurrentSlotName WorkingSlotName
+    }
+    collection Fields: LifecycleFieldSpec identity FieldId many
+    collection IndexedTransactionalFields: IndexedTransactionalField identity FieldId many
+    computed collection ManagedFields: LifecycleFieldSpec from Fields where FieldKind == "managed"
+
+    obligation RejectInactiveWrite(field: ManagedFields) {
+        subject DefaultSetter(field.FieldId)
+        require RejectsWithoutTransaction(
+            field.FieldOwner, field.TxKeyKey, RuntimeError
+        )
+        require ReachesEditWhenAuthorised(field.FieldOwner, field.TxKeyKey)
+    }
+
+    resource ClassShell = template $[
+        class Entry:
+            astichi_hole(default_facade_properties)
+    ]$
+
+    resource IdentityCompareGuard = template $[
+        if astichi_pass(current, outer_bind=True) is astichi_pass(
+            next_value,
+            outer_bind=True,
+        ):
+            return
+    ]$
+
+    resource ManagedDefaultProperty = template $[
+        @property
+        def property_getter_name__astichi_arg__(self):
+            state = self._y_state
+            if state.astichi_ref(external=working_slot) is not VOID:
+                return state.astichi_ref(external=working_slot)
+            return state.astichi_ref(external=current_slot)
+
+        @property_setter_target_name__astichi_arg__.setter
+        def property_setter_name__astichi_arg__(self, value):
+            state = self._y_state
+            state._y_require_active_transaction(astichi_bind_external(tx_index))
+            if state.astichi_ref(external=working_slot) is not VOID:
+                current = state.astichi_ref(external=working_slot)
+            else:
+                current = state.astichi_ref(external=current_slot)
+            next_value = value
+            with astichi_hole(compare_guard) as astichi_fallback:
+                if current == next_value:
+                    return
+            state._y_ensure_working_transaction(astichi_bind_external(tx_index))
+            state.astichi_ref(external=working_slot)._ = next_value
+    ]$ {
+        keep VOID
+    }
+
+    contribution ManagedDefaultFacadeProperty = ManagedDefaultProperty {
+        as ManagedDefaultFacadeProperty
+        index FieldOrder
+        order FieldOrder
+
+        target default_facade_properties {
+            build /ClassDef
+        }
+
+        ident property_getter_name = FieldName
+        ident property_setter_target_name = FieldName
+        ident property_setter_name = FieldName
+        external current_slot = CurrentSlotName
+        external working_slot = WorkingSlotName
+        external tx_index = TxIndex
+
+        prove RejectInactiveWrite[FieldId] using GuardedSetter
+    }
+
+    contribution ManagedDefaultIdentityCompareGuard = IdentityCompareGuard {
+        index FieldOrder
+        order FieldOrder
+
+        target compare_guard {
+            build /ClassDef/ManagedDefaultFacadeProperty[FieldOrder]
+        }
+    }
+
+    matcher ManagedDefaultFacadePropertyContributions(field: IndexedTransactionalFields) -> contribution {
+        default -> ManagedDefaultFacadeProperty
+    }
+
+    matcher ManagedDefaultCompareGuardContributions(field: IndexedTransactionalFields) -> contribution {
+        rule identity when Compare == "identity" -> ManagedDefaultIdentityCompareGuard
+    }
+
+    production CoreClassProduction -> composable {
+        root ClassDef = ClassShell
+
+        phase properties_managed_default
+            from field: IndexedTransactionalFields {
+            apply managed_default_properties using ManagedDefaultFacadePropertyContributions
+            apply managed_default_compare_guards using ManagedDefaultCompareGuardContributions
+        }
+    }
+
+    assembly ManagedClass = CoreClassProduction
+
+    production TransactionFacts -> lean {
+        emit $[
+            namespace ManagedFields
+            structure Row where
+              field : Field
+              keys : List Nat
+              active : Nat → Bool
+              inserted : Block
+
+            def Valid (r : Row) := r.field.group ∈ r.keys
+            def FieldId (r : Row) := r.field.id
+            def FieldOwner (r : Row) := context r.keys r.active
+            def TxKeyKey (r : Row) := r.field.group
+            def Compare (r : Row) := r.field.compare
+            end ManagedFields
+
+            structure Subject where
+              id : Nat
+              body : Block
+              rest : Block
+
+            def DefaultSetter (r : ManagedFields.Row) (id : Nat) : Subject :=
+              ⟨id, produce r.keys r.field r.inserted,
+               remainder (txIndex r.keys r.field) (comparison r.field r.inserted)⟩
+
+            def RuntimeError := Exit.runtimeError
+            def RejectsWithoutTransaction (s : Subject) (c : Context) (g : Nat) (err : Exit) :=
+              err = Exit.runtimeError ∧ rejects s.body c ⟨s.id, g, ""⟩
+            def ReachesEditWhenAuthorised (s : Subject) (c : Context) (g : Nat) :=
+              enters s.body s.rest c ⟨s.id, g, ""⟩
+        ]$
+    }
+
+    production GuardedSetter -> lean {
+        apply TransactionFacts
+        emit $[
+            theorem GuardedSetter.RejectsWithoutTransaction
+                (r : ManagedFields.Row) (h : ManagedFields.Valid r) :
+                RejectsWithoutTransaction (DefaultSetter r r.field.id)
+                  (context r.keys r.active) r.field.group RuntimeError :=
+              ⟨rfl, openGuard _ (comparison r.field r.inserted) _ _
+                (wired r.keys r.active r.field h) r.field.id⟩
+
+            theorem GuardedSetter.ReachesEditWhenAuthorised
+                (r : ManagedFields.Row) (h : ManagedFields.Valid r) :
+                ReachesEditWhenAuthorised (DefaultSetter r r.field.id)
+                  (context r.keys r.active) r.field.group :=
+              fun v s granted => activeGuard _ (comparison r.field r.inserted) _ _
+                (wired r.keys r.active r.field h) granted r.field.id v s
+        ]$
+    }
+}

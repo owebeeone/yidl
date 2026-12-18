@@ -1,0 +1,577 @@
+## PlainFieldProperty
+@property
+def cell(self):
+    return self._y_state._y_cell_value
+
+@cell.setter
+def cell(self, value):
+    self._y_state._y_cell_value = value
+
+## LocalStoreProperty
+@property
+def cell(self):
+    return self._y_state._y_cell_value
+
+@cell.setter
+def cell(self, value):
+    self._y_state._y_cell_value = value
+
+## BindingFieldProperty
+@property
+def cell(self):
+    return self._y_state._y_cell_value
+
+@cell.setter
+def cell(self, value):
+    self._y_state._y_cell_value = _y_validate_binding_value('cell', value)
+
+## ConstFieldProperty
+@property
+def cell(self):
+    return self._y_state._y_cell_value
+
+@cell.setter
+def cell(self, value):
+    del value
+    raise AttributeError(f"const field {'cell'!r} is read-only")
+
+## StaticDefaultFactoryFieldProperty
+@property
+def cell(self):
+    state = self._y_state
+    value = state._y_cell_value
+    if value is VOID:
+        value = _Example_cached_default_factory()
+        state._y_cell_value = value
+    return value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    if state._y_cell_value is VOID:
+        state._y_cell_value = value
+        return
+    raise AttributeError(f"static field {'cell'!r} is already initialized")
+
+## StaticDefaultFieldProperty
+@property
+def cell(self):
+    state = self._y_state
+    value = state._y_cell_value
+    if value is VOID:
+        value = fallback
+        state._y_cell_value = value
+    return value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    if state._y_cell_value is VOID:
+        state._y_cell_value = value
+        return
+    raise AttributeError(f"static field {'cell'!r} is already initialized")
+
+## StaticUnsetFieldProperty
+@property
+def cell(self):
+    value = self._y_state._y_cell_value
+    if value is VOID:
+        raise AttributeError(f"static field {'cell'!r} is not initialized")
+    return value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    if state._y_cell_value is VOID:
+        state._y_cell_value = value
+        return
+    raise AttributeError(f"static field {'cell'!r} is already initialized")
+
+## ManagedDefaultFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(0)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = next_value
+
+## ManagedDefaultFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(1)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = next_value
+
+## ManagedWorkingFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(0)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = next_value
+
+## ManagedWorkingFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(1)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = next_value
+
+## ManagedThawWorkingFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[0]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(0)
+    next_value = thaw(state._y_cell_current)
+    state._y_cell_working = next_value
+    return next_value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(0)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = thaw(state._y_cell_current)
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = next_value
+
+## ManagedThawWorkingFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[1]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(1)
+    next_value = thaw(state._y_cell_current)
+    state._y_cell_working = next_value
+    return next_value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(1)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = thaw(state._y_cell_current)
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = next_value
+
+## ManagedOptionalThawWorkingFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[0]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(0)
+    current_value = state._y_cell_current
+    next_value = None if current_value is None else thaw(current_value)
+    state._y_cell_working = next_value
+    return next_value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(0)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    elif state._y_cell_current is None:
+        current = None
+    else:
+        current = thaw(state._y_cell_current)
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = next_value
+
+## ManagedOptionalThawWorkingFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[1]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(1)
+    current_value = state._y_cell_current
+    next_value = None if current_value is None else thaw(current_value)
+    state._y_cell_working = next_value
+    return next_value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(1)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    elif state._y_cell_current is None:
+        current = None
+    else:
+        current = thaw(state._y_cell_current)
+    next_value = value
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = next_value
+
+## ManagedCurrentFacadeProperty
+@property
+def cell(self):
+    return self._y_state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    del value
+    raise AttributeError('current facade is read-only for transactional field ' + 'cell')
+
+## OwnedDefaultFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(0)
+    next_value = _y_validate_binding_value('cell', value)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = next_value
+
+## OwnedDefaultFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(1)
+    next_value = _y_validate_binding_value('cell', value)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = next_value
+
+## OwnedWorkingFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(0)
+    next_value = _y_validate_binding_value('cell', value)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = next_value
+
+## OwnedWorkingFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    return state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_require_active_transaction(1)
+    next_value = _y_validate_binding_value('cell', value)
+    if state._y_cell_working is not VOID:
+        current = state._y_cell_working
+    else:
+        current = state._y_cell_current
+    if current == next_value:
+        return
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = next_value
+
+## OwnedCurrentFacadeProperty
+@property
+def cell(self):
+    return self._y_state._y_cell_current
+
+@cell.setter
+def cell(self, value):
+    del value
+    raise AttributeError('current facade is read-only for owned field ' + 'cell')
+
+## TransientDefaultFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[0]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = state._y_cell_current
+    return state._y_cell_working
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = value
+
+## TransientDefaultFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[1]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = state._y_cell_current
+    return state._y_cell_working
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = value
+
+## TransientWorkingFacadeProperty 0
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[0]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = state._y_cell_current
+    return state._y_cell_working
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_ensure_working_transaction(0)
+    state._y_cell_working = value
+
+## TransientWorkingFacadeProperty 1
+@property
+def cell(self):
+    state = self._y_state
+    if state._y_cell_working is not VOID:
+        return state._y_cell_working
+    tx_key = state.__yidl_tx_index_to_key__[1]
+    if state._y_transaction_manager.active_transaction_for(tx_key) is None:
+        return state._y_cell_current
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = state._y_cell_current
+    return state._y_cell_working
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_ensure_working_transaction(1)
+    state._y_cell_working = value
+
+## TransientCurrentPropertyContribution
+@property
+def cell(self):
+    return self._y_state._y_cell_current
+
+## ManagedPlainPrepareCommit
+if self._y_cell_working is not VOID:
+    self._y_cell_staged = self._y_cell_working
+
+## ManagedFreezePrepareCommit
+if self._y_cell_working is not VOID:
+    self._y_cell_staged = freeze(self._y_cell_working)
+
+## ManagedOptionalFreezePrepareCommit
+if self._y_cell_working is not VOID:
+    self._y_cell_staged = None if self._y_cell_working is None else freeze(self._y_cell_working)
+
+## ManagedApplyPreparedCommit
+if self._y_cell_staged is not VOID:
+    self._y_cell_current = self._y_cell_staged
+    self._y_cell_staged = VOID
+    self._y_cell_working = VOID
+
+## ManagedRollback
+self._y_cell_staged = VOID
+self._y_cell_working = VOID
+
+## OwnedPrepareCommit
+if self._y_cell_working is not VOID:
+    value = self._y_cell_working
+    if value is not None:
+        value.accepted()
+    self._y_cell_staged = value
+
+## OwnedApplyPreparedCommit
+if self._y_cell_staged is not VOID:
+    self._y_cell_current = self._y_cell_staged
+    self._y_cell_staged = VOID
+    self._y_cell_working = VOID
+
+## OwnedRollback
+self._y_cell_staged = VOID
+self._y_cell_working = VOID
+
+## TransientApplyPreparedCommit
+self._y_cell_working = VOID
+
+## TransientRollback
+self._y_cell_working = VOID
+
+## StoredDefaultFactoryEvalInitContribution
+if cell is _HAS_DEFAULT_FACTORY:
+    cell = _Example_seed_default_factory()
+state._y_cell_value = cell
+
+## StoredDefaultFactoryEvalNoInitContribution
+cell = _Example_seed_default_factory()
+state._y_cell_value = cell
+
+## LocalStoreDefaultInitAssignment
+state._y_cell_value = fallback
+
+## LocalStoreNoneInitAssignment
+state._y_cell_value = None
+
+## PlainInitAssignment
+state._y_cell_value = cell
+
+## PlainDefaultAssignment
+state._y_cell_value = fallback
+
+## InitVarDefaultFactoryEvalInitContribution
+if cell is _HAS_DEFAULT_FACTORY:
+    cell = _Example_seed_default_factory()
+
+## InitVarDefaultFactoryEvalNoInitContribution
+cell = _Example_seed_default_factory()
+
+## InitVarLocalDefault
+cell = fallback
+
+## ClassVarDefault
+cell = fallback
+
+## MutableLazy
+@property
+def cell(self):
+    state = self._y_state
+    value = state._y_cell_value
+    if value is VOID:
+        value = fallback
+        state._y_cell_value = value
+    return value
+
+@cell.setter
+def cell(self, value):
+    state = self._y_state
+    state._y_cell_value = value

@@ -1,0 +1,135 @@
+module validation.binding_plan
+export concept BindingPlan
+
+concept BindingPlan {
+    production Vocabulary -> lean {
+        emit $[
+            import Std
+            set_option autoImplicit false
+            namespace Wiring
+
+            structure Wire where
+              contribution : String
+              template : String
+              hole : String
+              identifiers : List (String × String)
+              externals : List (String × String)
+              build : String
+              index : List String
+              order : String
+              path : List (String × List String)
+
+            structure Facts where
+              text : String → String
+              flag : String → Bool
+
+            structure Route where
+              collection : String
+              owner : Option String
+              choose : Facts → Option Wire
+
+            def dispatch (r : Route) (classId : String) (f : Facts) : Option Wire :=
+              match r.owner with
+              | none => r.choose f
+              | some prop => if f.text prop = classId then r.choose f else none
+
+            theorem foreignOwner (r : Route) (classId prop : String) (f : Facts)
+                (owned : r.owner = some prop) (other : f.text prop ≠ classId) :
+                dispatch r classId f = none := by simp [dispatch, owned, other]
+
+            -- A resolver can interpret the same source roles at any field, index or slot.
+            def assemble {α : Type} (routes : List Route) (classId : String)
+                (rows : String → List Facts) (resolve : Facts → Wire → α) : List α :=
+              routes.flatMap fun r => (rows r.collection).filterMap fun f =>
+                (dispatch r classId f).map (resolve f)
+        ]$
+    }
+    production Laws -> lean {
+        emit $[
+            -- Per class, the insertion-ordered table starts with the default at zero.
+            def extend (seen : List String) (key : String) : List String :=
+              if key ∈ seen then seen else seen ++ [key]
+
+            def table (defaultKey : String) (keys : List String) : List String :=
+              keys.foldl extend [defaultKey]
+
+            theorem stable (more seen : List String) (i : Nat) (key : String) (bound : seen[i]? = some key) :
+                (more.foldl extend seen)[i]? = some key := by
+              induction more generalizing seen with
+              | nil => exact bound
+              | cons k rest ih =>
+                rw [List.foldl_cons]
+                apply ih
+                unfold extend
+                split
+                · exact bound
+                · obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp bound
+                  rwa [List.getElem?_append_left lt]
+
+            theorem defaultIndex (defaultKey : String) (keys : List String) :
+                (table defaultKey keys)[0]? = some defaultKey :=
+              stable keys [defaultKey] 0 defaultKey rfl
+
+            theorem assignedKey (defaultKey key : String) (pre post : List String) :
+                (table defaultKey (pre ++ key :: post))[(table defaultKey pre).idxOf key]? = some key := by
+              unfold table
+              rw [List.foldl_append, List.foldl_cons]
+              apply stable
+              generalize List.foldl extend [defaultKey] pre = seen
+              unfold extend
+              split
+              · next h =>
+                  have lt := List.idxOf_lt_length_iff.mpr h
+                  exact List.getElem?_eq_some_iff.mpr ⟨lt, List.getElem_idxOf lt⟩
+              · next h => simp [List.idxOf_eq_length h]
+
+            theorem noCollision (keys : List String) (a b : String) (i j : Nat)
+                (ha : keys[i]? = some a) (hb : keys[j]? = some b) (diff : a ≠ b) : i ≠ j := by
+              intro same
+              subst j
+              exact diff (Option.some.inj (ha.symm.trans hb))
+
+            #print axioms assignedKey
+            #print axioms defaultIndex
+            #print axioms noCollision
+
+            def modulePlan {α : Type} (plan : List Route) (rows : String → List Facts)
+                (resolve : Facts → Wire → α) : List (α × List α) :=
+              match plan with
+              | [] => []
+              | root :: children => (rows root.collection).filterMap fun c =>
+                  let id := c.text "ClassId"
+                  (dispatch root id c).map fun w => (resolve c w, assemble children id rows resolve)
+
+            theorem allClasses {α : Type} (rows : String → List Facts) (resolve : Facts → Wire → α) :
+                modulePlan compiled rows resolve = modulePlan required rows resolve := by
+              rw [planEq]
+
+            theorem managedSetter (f : Facts) (id : String) (own : f.text "FieldOwner" = id) :
+                (dispatch compiled_managed_default_properties id f).map Wire.externals =
+                some [("current_slot", "CurrentSlotName"), ("tx_index", "TxIndex"),
+                      ("working_slot", "WorkingSlotName")] := by
+              simp [dispatch, compiled_managed_default_properties, own]
+
+            -- Resolve the selected port against the actual field's index role, then
+            -- read the corresponding key from the final class table.
+            theorem managedGroup (f : Facts) (id defaultKey key : String)
+                (pre post : List String) (numeric : String → Nat)
+                (own : f.text "FieldOwner" = id)
+                (indexed : numeric "TxIndex" = (table defaultKey pre).idxOf key) :
+                (((dispatch compiled_managed_default_properties id f).map Wire.externals).bind
+                  (fun ports => ports.lookup "tx_index")).bind
+                  (fun role => (table defaultKey (pre ++ key :: post))[numeric role]?) = some key := by
+              rw [managedSetter f id own]
+              change (table defaultKey (pre ++ key :: post))[numeric "TxIndex"]? = some key
+              rw [indexed]
+              exact assignedKey defaultKey key pre post
+
+            #print axioms managedGroup
+            #print axioms allClasses
+            #print axioms foreignOwner
+            #print axioms managedSetter
+            end Wiring
+        ]$
+    }
+}

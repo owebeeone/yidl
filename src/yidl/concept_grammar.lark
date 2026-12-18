@@ -45,6 +45,8 @@ concept_member: use_decl
               | resource_decl
               | matcher_decl
               | contribution_decl
+              | obligation_decl
+              | lean_production_decl
               | production_decl
               | composable_production_decl
               | composable_production_extension_decl
@@ -137,6 +139,7 @@ contribution_member: contribution_as
                    | target_decl
                    | bind_decl
                    | contribution_diagnostic
+                   | prove_decl
 contribution_as: "as" CNAME
 contribution_index: "index" contribution_value_expr
 contribution_order: "order" contribution_value_expr
@@ -158,6 +161,19 @@ contribution_bind_kind: "ident" -> bind_ident
                         | qname
                         | contribution_tuple_expr
 contribution_tuple_expr: "(" contribution_value_expr "," (contribution_value_expr ("," contribution_value_expr)*)? ")"
+
+obligation_decl: "obligation" CNAME "(" matcher_input ")" where_clause? obligation_body
+obligation_body: "{" "subject" contract_call requirement+ "}"
+requirement: "require" contract_call
+contract_call: qname "(" [contract_arg ("," contract_arg)*] ")"
+?contract_arg: qname | literal_expr
+prove_decl: "prove" obligation_ref "using" proof_source
+obligation_ref: qname "[" qname "]"
+proof_source: qname | obligation_ref
+
+lean_production_decl: "production" CNAME "->" "lean" "{" lean_step+ "}"
+lean_step: "apply" CNAME -> lean_apply
+         | "emit" snippet -> lean_emit
 
 production_decl: "production" CNAME "from" source_expr "to" qname "{" production_member* "}"
 source_expr: CNAME "." "results" "(" ")" order_clause? -> matcher_results_source

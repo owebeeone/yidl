@@ -1,0 +1,74 @@
+module validation.rollback
+import "SlotRules.yidl" as lib
+export concept Rollback
+
+concept Rollback extends lib.SlotRules {
+    property FieldId: int
+    property IsAudit: bool
+    record Field { FieldId IsAudit }
+    collection Fields: Field identity FieldId many
+
+    obligation Restore(field: Fields) {
+        subject Change(field.FieldId)
+        require PreservesCurrent()
+        require ClearsPending()
+    }
+
+    obligation ClearAudit(field: Fields) where IsAudit == True {
+        subject Change(field.FieldId)
+        require ClearsPending()
+    }
+
+    resource Frame = template $[
+        def rollback(state):
+            astichi_export(state)
+            astichi_hole(reset)
+    ]$
+    resource Ordinary = template $[
+        astichi_import(state)
+        state.staged = None
+        state.working = None
+    ]$
+    resource Audit = template $[
+        astichi_import(state)
+        state.working = None
+        state.staged = None
+    ]$
+
+    contribution NormalReset = Ordinary {
+        target reset { build /Root }
+        prove Restore[FieldId] using RestoreSlots
+    }
+    contribution AuditReset = Audit {
+        target reset { build /Root }
+        prove Restore[FieldId] using RestoreSlots
+        prove ClearAudit[FieldId] using Restore[FieldId]
+    }
+    matcher Resets(field: Fields) -> contribution {
+        default -> NormalReset
+        rule audit when IsAudit == True -> AuditReset
+    }
+    production ApplyReset -> composable {
+        root Root = Frame
+        apply changes from field: Fields using Resets
+    }
+    assembly Reset = ApplyReset
+
+    # The validation adapter supplies assembledReset from the two emitted
+    # Python functions, one per audit flag for a single field with ID zero.
+    production CheckAssembly -> lean {
+        emit $[
+            theorem matchesReset (audit : Bool) (s : Slots) :
+                assembledReset audit s = resetSlots ⟨0, audit, s⟩ := by
+              cases audit <;> rfl
+
+            theorem verifiedReset (audit : Bool) (s : Slots) :
+                PreservesCurrent ⟨s, assembledReset audit s⟩ ∧
+                ClearsPending ⟨s, assembledReset audit s⟩ := by
+              rw [matchesReset]
+              simpa [Fields.FieldId, Change] using
+                (verify_Restore ⟨0, audit, s⟩ True.intro True.intro).2
+            #print axioms verifiedReset
+        ]$
+    }
+}

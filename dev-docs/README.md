@@ -26,6 +26,14 @@ Lifecycle behavior belongs to `yidl-lifecycle`; its historical presence in the
 design summary does not authorize restoring it to the generic compiler.
 Release planning does not override the canonical contracts.
 
+## Language proposals
+
+- [Proof obligation requirements](YidlObligationRequirements.md) and the
+  [original Lifecycle proposal](YidlObligationSyntax.md) describe what a
+  concept requires and how a contribution can supply reusable evidence.
+- [Lean productions, language design and implementation plan](YidlLeanProductions.md)
+  covers the implemented subset, with [reproducible checks for Lifecycle](../docs/validation/obligations/README.md).
+
 ## Cross-project work still in use
 
 - [Generated-code cache plan](YidlGeneratedCodeCachePlan.md) and

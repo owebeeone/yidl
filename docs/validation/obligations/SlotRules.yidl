@@ -1,0 +1,52 @@
+module validation.slots
+export concept SlotRules
+
+concept SlotRules {
+    production SlotSemantics -> lean {
+        emit $[
+            structure Slots where
+              current : Nat
+              working : Option Nat
+              staged : Option Nat
+
+            namespace Fields
+            structure Row where
+              id : Nat
+              audit : Bool
+              before : Slots
+
+            def Valid (_ : Row) : Prop := True
+            def FieldId (r : Row) := r.id
+            def IsAudit (r : Row) := r.audit
+            end Fields
+
+            -- Explicit semantics of the two reset implementations.
+            def resetSlots (r : Fields.Row) : Slots :=
+              if r.audit then { r.before with working := none, staged := none }
+              else { r.before with staged := none, working := none }
+
+            structure Transition where
+              before : Slots
+              after : Slots
+
+            def Change (r : Fields.Row) (i : Nat) : Transition :=
+              ⟨r.before, if i = r.id then resetSlots r else r.before⟩
+            def PreservesCurrent (t : Transition) := t.after.current = t.before.current
+            def ClearsPending (t : Transition) :=
+              t.after.working = none ∧ t.after.staged = none
+        ]$
+    }
+
+    production RestoreSlots -> lean {
+        apply SlotSemantics
+        emit $[
+            theorem RestoreSlots.PreservesCurrent (r : Fields.Row) (_ : Fields.Valid r) :
+                PreservesCurrent (Change r r.id) := by
+              cases h : r.audit <;> simp [_root_.PreservesCurrent, Change, resetSlots, h]
+
+            theorem RestoreSlots.ClearsPending (r : Fields.Row) (_ : Fields.Valid r) :
+                ClearsPending (Change r r.id) := by
+              cases h : r.audit <;> simp [_root_.ClearsPending, Change, resetSlots, h]
+        ]$
+    }
+}
