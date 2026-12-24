@@ -33,6 +33,9 @@ Release planning does not override the canonical contracts.
   concept requires and how a contribution can supply reusable evidence.
 - [Lean productions, language design and implementation plan](YidlLeanProductions.md)
   covers the implemented subset, with [reproducible checks for Lifecycle](../docs/validation/obligations/README.md).
+- [Domain-name isolation](YidlDomainNameIsolation.md) proposes a checked
+  guarantee that a user's field name cannot change what a template's own
+  names mean. Design only.
 
 ## Cross-project work still in use
 
