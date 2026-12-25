@@ -25,6 +25,22 @@ class FieldDeclaration:
     kind: str
 
 
+@dataclass(frozen=True)
+class Shape:
+    """A class the two-field sweep never declares, with one field named as asked."""
+
+    label: str
+    declare: Callable[[str], type]
+
+
+def _reads(parameter: str) -> Callable[..., object]:
+    """Return a function whose only parameter has the given name."""
+
+    namespace: dict[str, object] = {}
+    exec(f"def read({parameter}):\n    return {parameter}", namespace)  # noqa: S102 - the name is the test input
+    return namespace["read"]  # type: ignore[return-value]
+
+
 def _marker(make: Callable[..., object]) -> object:
     for options in ({"default": 1}, {"default_factory": int}, {}):
         try:
@@ -32,6 +48,9 @@ def _marker(make: Callable[..., object]) -> object:
         except Exception:  # noqa: BLE001 - each marker accepts a different subset
             continue
     raise ValueError(f"no simple declaration works for {make}")
+
+
+COMPANION = "zq_companion"
 
 
 def _template_identifiers(root: Path) -> set[str]:
@@ -76,15 +95,40 @@ class Package(ABC):
     def candidate_names(self) -> frozenset[str]:
         """Return the names worth trying: template identifiers and builtins."""
 
+    @property
     @abstractmethod
-    def generate(self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool]) -> ast.Module:
+    def class_property(self) -> str:
+        """Return the plan property that carries the declared class's name."""
+
+    @abstractmethod
+    def generate(
+        self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool], class_name: str = "Model"
+    ) -> ast.Module:
         """Return the generated module, or raise ``Refused``."""
 
-    def _declaration(self, fields: tuple[FieldDeclaration, ...], markers: object) -> type:
+    def shapes(self) -> tuple[Shape, ...]:
+        """Return further class shapes, each reaching templates the sweep does not."""
+
+        return ()
+
+    def generate_shape(self, shape: Shape, name: str) -> ast.Module:
+        """Return the module generated for one further shape."""
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def plan(self) -> object:
+        """Return the compiled assembly plan the package generates from."""
+
+    @abstractmethod
+    def field_facts(self, fields: tuple[FieldDeclaration, ...]) -> tuple[Mapping[str, object], ...]:
+        """Return what the package hands its templates for each field, keyed by storage name."""
+
+    def _declaration(self, fields: tuple[FieldDeclaration, ...], markers: object, class_name: str = "Model") -> type:
         body: dict[str, object] = {"__annotations__": {item.name: int for item in fields}}
         for item in fields:
             body[item.name] = _marker(getattr(markers, item.kind))
-        return type("Model", (), body)
+        return type(class_name, (), body)
 
     def _candidates(self, package_file: str) -> frozenset[str]:
         names = _template_identifiers(Path(package_file).parent / "yidl")
@@ -120,13 +164,27 @@ class UndoablePackage(Package):
     def candidate_names(self) -> frozenset[str]:
         return self._candidates(self._package.__file__)
 
-    def generate(self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool]) -> ast.Module:
-        declaration = self._declaration(fields, self._package)
+    @property
+    def class_property(self) -> str:
+        return "ClassName"
+
+    def generate(
+        self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool], class_name: str = "Model"
+    ) -> ast.Module:
+        declaration = self._declaration(fields, self._package, class_name)
         try:
             schema = self._harvest(declaration, **options)
         except self._refusal as error:
             raise Refused(str(error)) from error
         return self._build(schema, generation_module=None).to_executable_ast()
+
+    def plan(self) -> object:
+        # The module ``build_composable`` uses when it is given none.
+        return importlib.import_module("yidl_undoable._generated_specialized_base").ASSEMBLY_CONCEPT
+
+    def field_facts(self, fields: tuple[FieldDeclaration, ...]) -> tuple[Mapping[str, object], ...]:
+        schema = self._harvest(self._declaration(fields, self._package), **self.option_sets[0])
+        return tuple(schema.fields)
 
 
 class LifecyclePackage(Package):
@@ -157,10 +215,53 @@ class LifecyclePackage(Package):
     def candidate_names(self) -> frozenset[str]:
         return self._candidates(self._package.__file__)
 
-    def generate(self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool]) -> ast.Module:
-        declaration = self._declaration(fields, self._markers)
+    @property
+    def class_property(self) -> str:
+        return "ClassName"
+
+    def generate(
+        self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool], class_name: str = "Model"
+    ) -> ast.Module:
+        declaration = self._declaration(fields, self._markers, class_name)
         try:
             harvested = self._harvest(declaration)
+        except self._refusal as error:
+            raise Refused(str(error)) from error
+        return self._generate(harvested)
+
+    def plan(self) -> object:
+        return self._markers._generated_lifecycle_base_module().ASSEMBLY_CONCEPT
+
+    def field_facts(self, fields: tuple[FieldDeclaration, ...]) -> tuple[Mapping[str, object], ...]:
+        return tuple(self._harvest(self._declaration(fields, self._markers)).field_facts)
+
+    def shapes(self) -> tuple[Shape, ...]:
+        markers = self._markers
+
+        def model(annotations: Mapping[str, object], values: Mapping[str, object]) -> type:
+            return type("Model", (), {"__annotations__": dict(annotations), **values})
+
+        def optional_thaw(name: str) -> type:
+            subject = markers.managed(default=None, thaw=lambda value: value, freeze=lambda value: value)
+            return model({name: int | None, COMPANION: int}, {name: subject, COMPANION: markers.managed(default=1)})
+
+        def retained_initvar(name: str) -> type:
+            reader = markers.transient(default=1, working_default_factory=_reads(name))
+            return model({name: int, COMPANION: int}, {name: markers.initvar(), COMPANION: reader})
+
+        def local_initvar(name: str) -> type:
+            subject = markers.initvar(default=1, init=False)
+            return model({name: int, COMPANION: int}, {name: subject, COMPANION: markers.managed(default=1)})
+
+        return (
+            Shape("a managed field that may be None, with thaw", optional_thaw),
+            Shape("an initvar read by a transient field's working factory", retained_initvar),
+            Shape("an initvar with a default and no constructor parameter", local_initvar),
+        )
+
+    def generate_shape(self, shape: Shape, name: str) -> ast.Module:
+        try:
+            harvested = self._harvest(shape.declare(name))
         except self._refusal as error:
             raise Refused(str(error)) from error
         return self._generate(harvested)

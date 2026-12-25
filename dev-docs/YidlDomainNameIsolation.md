@@ -203,13 +203,30 @@ Three levels, each usable without the next.
 | One concept | `L ∩ E(p) = ∅` for every placement on every reachable route | Compute each `E(p)` from the templates, union over the contributions that can target the scope, compare with the declaration | A scope report from Astichi. No Lean. |
 | The implication | Empty intersections give name independence | A proof over a model of scoping and composition | The Astichi Lean model, extended as below |
 
-The first level is built as a validation experiment in
+The first two levels are built as validation experiments in
 [docs/validation/name_isolation](../docs/validation/name_isolation/README.md).
-It flags exactly the seven Undoable names and 21 Lifecycle names, 20 of which
-fail on a live class. Its README records two corrections to the reduction
-above: identifiers a package derives from a supplied name count as supplied
-positions, and a class body resolves a name by the order it runs, so a
-builtin read before the field's property is defined is not affected.
+
+The one-assembly check flags exactly the seven Undoable names and 21 Lifecycle
+names, 20 of which fail on a live class.
+
+The concept check derives each exclusion set from the compiled plan in
+milliseconds. For field names it gives 17 names for Undoable and 47 for
+Lifecycle. Every one is either refused by the package or changes the generated
+code, and a full sweep found no colliding name outside the sets. It predicted
+collisions the sweep had not reached: four Lifecycle field names in other
+class shapes, and class names such as `Mapping` and `TransactionManager`.
+
+The README records what the experiments changed in the reduction above:
+
+- Identifiers a package derives from a supplied name count as supplied
+  positions.
+- A class body resolves a name by the order it runs, so a builtin read before
+  the field's property is defined is not affected.
+- A value slot is excluded only when it is filled after the identifier, and
+  value slots of enclosing templates are excluded too. Both conditions were
+  added after the first run, so agreement on those names is fitted.
+- Reads of the supplied name add a fifth item to `E(p)`: template names bound
+  between the read and the binding it is meant to find.
 
 For the concept level, the Lean artifact would be small:
 
@@ -286,7 +303,8 @@ the exclusion sets shrink. Each is a separate decision for its owner.
 - Name independence says nothing about a runtime that dispatches on names.
   Declared exclusions cover that only as far as the package lists them.
 - Class names and other identifiers a package supplies are domain names too.
-  Only field names were probed.
+  The probe covered field names only. The concept check has since covered the
+  class name; Lifecycle's other supplied identifiers are still unjudged.
 
 ## Decisions for the owner
 

@@ -10,7 +10,7 @@ Subdirectories are fixed up front so contributors know where new artifacts go:
 | Directory | Purpose |
 |-----------|---------|
 | [obligations/](obligations/README.md) | Generate Lean proofs from YIDL, exercise the transaction guard and rollback matchers, check factory and lifetime models, and compare recorded examples for ten Lifecycle field policies. |
-| [name_isolation/](name_isolation/README.md) | Check, without running generated code, that a user's field name does not change what a package's own names mean. Sweeps for Lifecycle and Undoable. |
+| [name_isolation/](name_isolation/README.md) | Check, without running generated code, that a user's field name or class name does not change what a package's own names mean: by comparing generated modules, and by deriving the unsafe names from the templates. Results for Lifecycle and Undoable. |
 | `generated_example/` | Behavioral validation: reference lifecycle vs hand-crafted generated strategies; shared scenario harness entry points live alongside this tree as the study grows. |
 | `field_representability/` | Focused probes for unclear helper kinds or edge cases. |
 | `perf/` | Dedicated performance runners and measurement helpers (same scenarios as behavior, separate execution layer). |
