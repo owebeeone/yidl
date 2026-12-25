@@ -203,6 +203,14 @@ Three levels, each usable without the next.
 | One concept | `L ∩ E(p) = ∅` for every placement on every reachable route | Compute each `E(p)` from the templates, union over the contributions that can target the scope, compare with the declaration | A scope report from Astichi. No Lean. |
 | The implication | Empty intersections give name independence | A proof over a model of scoping and composition | The Astichi Lean model, extended as below |
 
+The first level is built as a validation experiment in
+[docs/validation/name_isolation](../docs/validation/name_isolation/README.md).
+It flags exactly the seven Undoable names and 21 Lifecycle names, 20 of which
+fail on a live class. Its README records two corrections to the reduction
+above: identifiers a package derives from a supplied name count as supplied
+positions, and a class body resolves a name by the order it runs, so a
+builtin read before the field's property is defined is not affected.
+
 For the concept level, the Lean artifact would be small:
 
 ```text
