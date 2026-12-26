@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import ast
 import builtins
+import dataclasses
 import importlib
+import inspect
 import keyword
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from constructor_model import Refusals, read_refusals
 
 
 class Refused(Exception):
@@ -148,6 +152,7 @@ class UndoablePackage(Package):
         self._harvest = undoable.harvest_undoable_definition
         self._build = undoable.build_composable
         self._refusal = yidl_undoable.UndoableDefinitionError
+        self._harvester = importlib.import_module("yidl_undoable.undoable_harvester")
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -183,8 +188,31 @@ class UndoablePackage(Package):
         return importlib.import_module("yidl_undoable._generated_specialized_base").ASSEMBLY_CONCEPT
 
     def field_facts(self, fields: tuple[FieldDeclaration, ...]) -> tuple[Mapping[str, object], ...]:
-        schema = self._harvest(self._declaration(fields, self._package), **self.option_sets[0])
+        try:
+            schema = self._harvest(self._declaration(fields, self._package), **self.option_sets[0])
+        except self._refusal as error:
+            raise Refused(str(error)) from error
         return tuple(schema.fields)
+
+    def field_refusals(self) -> Refusals:
+        """Return the rule the harvester applies to field names, read from its source."""
+
+        return read_refusals(inspect.getsource(self._harvester), vars(self._harvester))
+
+    def generate_unrefused(
+        self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool], renaming: Mapping[str, str]
+    ) -> ast.Module:
+        """Generate with names the harvester may refuse, by putting them in after it has run."""
+
+        def rename(value: object) -> object:
+            if isinstance(value, str):
+                for placeholder, name in renaming.items():
+                    value = value.replace(placeholder, name)
+            return value
+
+        schema = self._harvest(self._declaration(fields, self._package), **options)
+        facts = tuple({key: rename(value) for key, value in fact.items()} for fact in schema.fields)
+        return self._build(dataclasses.replace(schema, fields=facts), generation_module=None).to_executable_ast()
 
 
 class LifecyclePackage(Package):

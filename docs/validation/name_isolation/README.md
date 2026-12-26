@@ -6,7 +6,7 @@ A package writes a user's field name and class name into generated Python as
 identifiers. These experiments ask whether such a name can change what any
 other name in the generated code means.
 
-There are two, matching the design's first two verification levels:
+There are three, matching the design's verification levels:
 
 1. **One-assembly check.** Generate a class with the name under test and
    again with a fresh name, and compare the two modules. It answers for the
@@ -14,9 +14,12 @@ There are two, matching the design's first two verification levels:
 2. **Template-derived exclusion set.** Work out from the templates alone which
    names a supplied identifier must avoid. It answers for every class the
    concept can generate, as far as its model of composition is right.
+3. **Lean proof for a constructor.** Prove that no accepted field name can
+   break the generated `__init__`, for any number of fields. So far this
+   covers `yidl_undoable` only.
 
-Neither is part of YIDL's product code, and neither changes any package.
-Nothing generated is executed.
+None is part of YIDL's product code, and none changes any package. Nothing
+generated is executed. Only the third needs Lean.
 
 ## Summary of results
 
@@ -190,6 +193,58 @@ looking at binding order.
 So agreement on those three names was fitted. The four class shapes, the
 double-underscore names and the class names were predicted.
 
+## 3. Lean proof for a constructor
+
+This is Phase 1 of the
+[proof plan](../../../dev-docs/YidlNameIsolationProofPlan.md).
+
+[lean/ConstructorNames.lean](lean/ConstructorNames.lean) models one generated
+function: a fixed part, plus pieces inserted for each field. It knows nothing
+about any package. It proves two things:
+
+- **`isolated`**: a field name outside the computed list cannot change what any
+  name in the function means. This holds for any selection of pieces, any number
+  of fields and any different names.
+- **`tight`**: every name on the list breaks some class with one field, so the
+  list refuses nothing needlessly.
+
+[lean/UndoableConstructor.lean](lean/UndoableConstructor.lean) applies them to
+Undoable. It is generated from the package's templates and the refusal rule in
+its harvester. Lean accepts it only if the refusals cover the whole list.
+
+### Results
+
+`yidl_undoable` at commit `4a54b97`, Lean 4.37.0, Astichi 1.1.5.
+
+| Check | Result |
+| --- | --- |
+| Undoable's current refusals cover its constructor | Accepted by Lean |
+| The same check on released 0.1.3 | Rejected. Lean names `field_name`, `self` and `state`, which are the three known names that broke that constructor |
+| Model against generated code, full sweep, native engine | Agrees on all 15,738 classes on Python 3.12 and all 15,846 on 3.13. 192 of them collide in each |
+| The same with the constructor's own names, Python engine, 3.12 | Agrees on all 294 classes. In 150 the engine stops with its own error, and the model has a collision in each |
+| Ordinary names, Python engine, 3.13, two class shapes | Agrees on all 576 classes |
+
+The comparison does not trust the model's own idea of scope. A class is
+generated with fresh names, to learn what each identifier is meant to refer to,
+and again with the names under test. Python's `symtable` then says which
+identifiers are local. The refused names are put in after the harvester has
+run, since they are the ones that collide.
+
+### What this does not show
+
+- **It found nothing new.** The three names were known, and `derive.py` lists
+  them without Lean.
+- **Undoable's constructor is simple.** It reads nothing from outside itself, so
+  the rule about capturing an outside name is proved but was not exercised by
+  generated code.
+- **It covers the constructor's own scope.** Default values are read in the class
+  body, which is not modelled.
+- **The list of pieces a class uses is read from its fresh version.** The model
+  does not predict which pieces YIDL selects. It covers every selection.
+- **The reading of templates is tested, not proved.** `constructor_model.py`
+  raises an error for a nested scope, a comprehension or any other form the
+  model lacks.
+
 ## Run it
 
 Use an environment where the package and its dependencies import. From this
@@ -200,6 +255,8 @@ python check.py undoable
 python check.py lifecycle state schema
 python derive_check.py undoable
 python derive_check.py lifecycle --sweep
+python constructor_check.py undoable
+python constructor_check.py undoable --sweep
 ```
 
 `check.py` with no names runs the full one-assembly sweep, which took about
@@ -212,8 +269,13 @@ Undoable and 16 for Lifecycle. `--sweep` adds every template identifier and
 builtin, so that a name the derivation missed would show. It exits with status
 1 if any flagged name lies outside the derived set.
 
-The tests need only the standard library and pytest. From the repository
-root:
+`constructor_check.py` compares the committed Lean file with the templates, runs
+Lean on it, and compares the model with generated code. It takes about 10
+seconds, or longer with `--sweep`. `--write` updates the Lean file after an
+intended template change. It exits with status 1 if any of the three fails.
+
+The tests need only the standard library and pytest. Those for the Lean proof
+skip when Lean or `yidl_undoable` is missing. From the repository root:
 
 ```sh
 python -m pytest docs/validation/name_isolation -q
@@ -232,7 +294,15 @@ They are outside the configured test paths and do not run with the main suite.
 - [packages.py](packages.py): how to ask each package for its plan and its
   generated module without running it. This is the only file that imports a
   package.
-- [check.py](check.py) and [derive_check.py](derive_check.py): the two drivers.
+- [check.py](check.py) and [derive_check.py](derive_check.py): the drivers for
+  the first two experiments.
+- [constructor_model.py](constructor_model.py): turns the constructor's scopes
+  and the refusal rule into Lean data.
+- [constructor_observation.py](constructor_observation.py): what a generated
+  constructor does with its names, from `symtable`. Standard library only.
+- [constructor_check.py](constructor_check.py): the driver for the Lean proof.
+- [test_constructor_names.py](test_constructor_names.py): 27 tests, mostly of
+  changes that must make the proof or the comparison fail.
 - [test_isolation.py](test_isolation.py): 30 tests of the comparison on small
   hand-written modules. They fail under each of six deliberate breaks.
 - [test_derive.py](test_derive.py): 16 tests of the derivation on small
@@ -241,9 +311,9 @@ They are outside the configured test paths and do not run with the main suite.
 
 ## What these experiments do not show
 
-- **The implication is not proved.** That a name outside the derived set
-  cannot change the generated code rests on the rules being complete. The
-  evidence is that the full sweeps found no counterexample.
+- **The implication is proved for one constructor only.** Elsewhere, that a name
+  outside the derived set cannot change the generated code rests on the rules
+  being complete. The evidence is that the full sweeps found no counterexample.
 - **Three rules restate assembler behaviour.** The comprehension-variable and
   value-slot rules describe what Astichi 1.1.5 does, from tracing. They are
   not read from Astichi and would go stale without notice if it changed.

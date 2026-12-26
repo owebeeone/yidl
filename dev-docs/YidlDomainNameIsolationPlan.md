@@ -268,7 +268,8 @@ makes the check fail.
 
 The general claim, that a name outside the set is always safe, is not in this
 plan. It needs a Lean model of Python's scoping, of class bodies and of
-Astichi's identifier slots. The evidence for it remains the sweeps and the
+Astichi's identifier slots. A [separate plan](YidlNameIsolationProofPlan.md)
+tries it on constructors first. The evidence for it remains the sweeps and the
 agreement check in step 3.3.
 
 ## Tests that must fail first
