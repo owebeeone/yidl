@@ -35,7 +35,7 @@ Release planning does not override the canonical contracts.
   covers the implemented subset, with [reproducible checks for Lifecycle](../docs/validation/obligations/README.md).
 - [Domain-name isolation](YidlDomainNameIsolation.md) proposes a checked
   guarantee that a user's field name cannot change what a template's own
-  names mean. Design only.
+  names mean. Design only, with a [phased plan](YidlDomainNameIsolationPlan.md).
 
 ## Cross-project work still in use
 

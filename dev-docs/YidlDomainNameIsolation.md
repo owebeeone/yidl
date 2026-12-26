@@ -6,6 +6,9 @@ Date: 25 December 2026. Status: design only. Nothing here is implemented, and
 this document authorises no change to YIDL, Astichi or any package. The user
 asked for it after a probe found field names that break generated classes; see
 `dev-docs/FieldNameCollisionFindings.md` in the `yidl_undoable` repository.
+The [plan](YidlDomainNameIsolationPlan.md) turns this into work and departs
+from it in one place: the check applies to declared names, not to every
+`ident` binding.
 
 ## Summary
 
