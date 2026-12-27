@@ -1,8 +1,9 @@
 # Name isolation: a Lean proof for one constructor
 
-26 December 2026. Status: Phase 1 is done; see [its result](#phase-1-result).
-Phases 2 and 3 are not started. This document authorises no change to YIDL,
-Astichi or any package.
+26 December 2026. Status: Phases 1 and 2 are done; see
+[Phase 1's result](#phase-1-result) and [Phase 2's result](#phase-2-result).
+Phase 2 leaves [one decision](#decisions-for-the-owner) open. Phase 3 is not
+planned. This document authorises no change to YIDL, Astichi or any package.
 
 The [isolation design](YidlDomainNameIsolation.md) argues that a field name
 outside a computed list cannot change what a template's own names mean. That
@@ -182,6 +183,57 @@ reproducible after Lifecycle is fixed, and the fix need not wait for this work.
 - Lean accepts the theorem with a rule removed, and generated code shows that
   rule is needed. The model is then missing the behaviour that matters.
 
+#### Phase 2 result
+
+Three of the four "done when" conditions are met as written. The third is met
+except that Undoable's data did change. The
+[validation README](../docs/validation/name_isolation/README.md#3-lean-proof-for-a-constructor)
+has the numbers.
+
+- **The theorem is reusable.** One general file serves both packages. Lifecycle
+  needed generated data and no lemma of its own.
+- **Lifecycle 0.1.2 fails as it should.** Lean finds 44 accepted names that can
+  break its constructor, and one start of a name. The 11 expected names are
+  among them. With those refused, Lean accepts the file.
+- **Undoable still passes, with more data.** Its scopes are unchanged, in a new
+  layout. The new rule added five identifier slots, which its refusals already
+  covered.
+- **Every exclusion rule is needed.** For each of the six rules, Lean proves
+  that without it some accepted name breaks a class.
+
+Against the stop conditions:
+
+| Stop condition | Result |
+|---|---|
+| A lemma about one of Lifecycle's templates | Not needed |
+| Shared model and proofs pass 800 lines | 489 lines |
+| Lean accepts the theorem without a rule that generated code needs | Not in step 2.5, but it happened once on the way. See below |
+
+**Lean accepted an incomplete model.** The first Phase 2 model had no rule for
+identifier slots: a field spelled like a slot of the template around it gets
+the slot's name instead. Lean proved the theorem for that model. Only the
+comparison with generated code showed the gap. `derive.py` lacked the rule too,
+and its sweep had missed it because it tried the slot names with their
+`__astichi_arg__` suffix still attached.
+
+The fix was one general rule, now in both. But the lesson is the one the third
+stop condition was written for: Lean checks that the list follows from the
+model, and cannot say that the model is complete. The comparison has to carry
+that part.
+
+**What the work found in Lifecycle 0.1.2:**
+
+| Field name | On a live class |
+|---|---|
+| 23 identifier-slot names | All change the generated code with the native engine. The three tried on a live class, `state_class_ref`, `tx_keys_for_map_name` and `default_value_name`, fail there and work with the Python engine |
+| `value__astichi_scoped_1`, beside two bindings | Another field's factory receives the wrong value. No error |
+| `_Model_x_default`, beside a field `x` with a default | `x` holds the other field's value. No error |
+| `Model_State`, declared without a value | Construction fails |
+
+The last two are not on the list. They collide with a name built from the class
+or from another field, which the theorem rules out by assumption. A package has
+to refuse them by a rule that knows the class name.
+
 ### Phase 3. The class body
 
 Not planned in detail. Most of the names that broke Undoable met their clash
@@ -231,7 +283,6 @@ Phase 1 covers the constructor's own scope only. Default values such as
 
 | Decision | Recommendation |
 |---|---|
-| 1. Go ahead with Phase 2? | Yes. It is the test that decides whether Lean continues |
-| 2. Treat Phase 1 alone as a success for Lean? | No. Wait for Phase 2 |
-| 3. Is 800 lines the right limit? | It is a judgement. Set it now, so that it is not moved later |
-| 4. Fix Lifecycle's names before Phase 2? | Independent. The tag keeps the defective version available |
+| 1. Does the identifier-slot gap count as the third stop condition? | Open. By its wording, no: step 2.5 passed. By its purpose, partly: the gap was real, and Lean could not see it |
+| 2. Plan Phase 3 now? | No. Fix the names found here first. The comparison found the new slot names, and it needs no proof to run on the class body |
+| 3. Fix Lifecycle's names? | Yes, as separate work. Several of them return wrong data without an error |

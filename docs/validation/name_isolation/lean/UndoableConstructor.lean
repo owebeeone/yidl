@@ -4,49 +4,64 @@ open ConstructorNames
 
 namespace Undoable
 
-def host : Host where
-  params := ["self", "transaction_manager"]
-  locals := ["_u_node"]
-  reads := ["self", "transaction_manager", "_u_node"]
+/-- From ClassDefinition. -/
+def host : Piece where
+  params := [.own "self", .own "transaction_manager"]
+  locals := [.own "_u_node"]
+  reads := [.own "self", .own "transaction_manager", .own "_u_node"]
+  inner := []
   slots := []
+  takes := []
 
-/-- From InitValue. -/
+/-- From Default, Factory, Required. -/
 def piece0 : Piece where
-  params := []
-  locals := []
-  reads := [.own "_u_node", .supplied]
-  slots := ["_u_field_name"]
-
-/-- From OptionalParam, RequiredParam. -/
-def piece1 : Piece where
-  params := [.supplied]
+  params := [.field 0]
   locals := []
   reads := []
+  inner := []
   slots := []
+  takes := ["_u_class_current_0", "_u_class_name_0", "_u_class_name_1", "_u_class_name_2", "_u_class_working_0"]
 
-def template : Template := ⟨host, [piece0, piece1]⟩
+/-- From InitAssignment. -/
+def piece1 : Piece where
+  params := []
+  locals := []
+  reads := [.own "_u_node", .field 0]
+  inner := []
+  slots := ["_u_field_name"]
+  takes := ["_u_class_current_0", "_u_class_name_0", "_u_class_name_1", "_u_class_name_2", "_u_class_working_0"]
+
+def template : Template := ⟨host, [piece0, piece1], []⟩
 
 /-- What the package refuses as a field name. -/
 def refusals : Refusals where
   names := ["__eq__", "__ge__", "__gt__", "__hash__", "__init__", "__le__", "__lt__", "__slots__", "__undoable_schema__", "__undoable_source__", "current", "default", "node_id", "present", "self", "transaction_manager", "working"]
-  prefixes := ["_u_", "_y_", "__undoable_"]
+  prefixes := ["__undoable_", "_u_", "_y_"]
 
 /-- Every name that can break the constructor is refused. -/
-theorem refusals_cover : uncovered template refusals = [] := by decide +kernel
+theorem names_covered : uncovered template refusals = [] := by decide +kernel
+
+theorem starts_covered : uncoveredStarts template refusals = [] := by decide +kernel
+
+/-- No name the package builds can be one the template uses. -/
+theorem endings_clear : endingClashes template = [] := by decide +kernel
 
 /-- No accepted field name can change what the constructor means. -/
-theorem constructor_isolated (ins : List Insertion) (σ : Nat → String)
-    (known : ∀ e ∈ ins, e.1 ∈ template.pieces)
-    (distinct : ∀ e ∈ ins, ∀ f ∈ ins, σ e.2 = σ f.2 → e.2 = f.2)
-    (accepted : ∀ e ∈ ins, refusals.covers (σ e.2) = false) :
-    Isolated template ins σ :=
-  isolated_of_covered template refusals refusals_cover ins σ known distinct accepted
+theorem constructor_isolated (ins : List Insertion) (σ : Spelling)
+    (known : ∀ e ∈ ins, Known template e)
+    (distinct : ∀ a ∈ reads ins ++ bound ins, ∀ b ∈ reads ins ++ bound ins,
+      a.given → b.given → spell σ a = spell σ b → a = b)
+    (accepted : ∀ i, .field i ∈ reads ins ++ bound ins → refusals.covers (σ.field i) = false)
+    (built : ∀ i, .built i ∈ reads ins ++ bound ins →
+      (∃ ending ∈ template.endings, ending.toList <:+ (σ.built i).toList) ∧
+        Unmarked template (σ.built i)) :
+    Isolated ins σ :=
+  isolated_of_covered template refusals names_covered starts_covered endings_clear
+    ins σ known distinct accepted built
 
 /-- Each name on the computed list breaks some class with one field. -/
-theorem exclusions_needed (x : String) (hx : x ∈ excluded template) :
-    ∃ ins : List Insertion, (∀ e ∈ ins, e.1 ∈ template.pieces ∧ e.2 = 0) ∧
-      ¬ Isolated template ins fun _ => x :=
-  tight template piece1 (by simp [template]) (by simp [piece1]) x hx
+theorem exclusions_needed (x : String) (hx : x ∈ excluded template) : ∃ ins σ, Breaks template x ins σ :=
+  tight template piece0 (by simp [template]) 0 (by simp [piece0]) x hx
 
 end Undoable
 

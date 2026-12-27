@@ -10,13 +10,14 @@ from derive import (
     BoundOnLookupPath,
     Derivation,
     HostValueSlot,
+    IdentifierSlot,
     ReadInScope,
     Reason,
     RenamedAtHole,
     ValueSlot,
     derive,
 )
-from templates import read_template
+from templates import TOP, read_template
 
 
 @dataclass(frozen=True)
@@ -308,6 +309,37 @@ def test_value_slot_of_an_enclosing_template_is_excluded() -> None:
     assert reasons(found, "field_names") == {HostValueSlot}
 
 
+def test_identifier_slot_filled_after_the_supplied_name_replaces_it() -> None:
+    host = """
+        class Model:
+            astichi_hole(properties)
+    """
+    found = plan(host, [into("properties", "Accessor", *ACCESSOR_IDENTS, external("label"))], Accessor=ACCESSOR)
+    assert reasons(found, "getter") == set()
+    assert reasons(found, "target") == reasons(found, "setter") == set()
+    mixed = (ident("target", "Other"), ident("getter"), ident("setter", "Other"))
+    found = plan(host, [into("properties", "Accessor", *mixed, external("label"))], Accessor=ACCESSOR)
+    assert reasons(found, "setter") == {IdentifierSlot}
+    assert reasons(found, "target") == set()
+
+
+def test_identifier_slot_of_an_enclosing_template_is_excluded() -> None:
+    found = plan(
+        """
+        class Model:
+            astichi_hole(methods)
+        """,
+        [
+            into("methods", "Method", ident("method_name", "Other")),
+            into("body", "Store", ident("source"), host="Method"),
+        ],
+        Method="def method_name__astichi_arg__(self):\n    astichi_hole(body)\n",
+        Store="self.total = source__astichi_arg__\n",
+    )
+    assert reasons(found, "method_name") == {IdentifierSlot}
+    assert reasons(found, "source") == set()
+
+
 def test_read_of_the_supplied_name_must_not_meet_a_nearer_template_binding() -> None:
     found = plan(
         """
@@ -390,3 +422,16 @@ def test_reader_merges_an_elif_template_into_its_host_and_reads_imports() -> Non
     assert list(piece.regions) == [()]
     assert {use.name for use in piece.regions[()].names} == {"index", "handle"}
     assert piece.value_slots == {"wanted"}
+
+
+def test_reader_sees_an_assignment_through_an_outer_read_as_a_write() -> None:
+    piece = read_template(
+        "Piece",
+        "astichi_pass(total, outer_bind=True)._ = 1\n"
+        "astichi_pass(name__astichi_arg__, outer_bind=True).astichi_v = 2\n"
+        "astichi_pass(state, outer_bind=True).astichi_ref(external=slot)._ = 3\n"
+        "astichi_pass(node, outer_bind=True)._.label = 4\n",
+    )
+    region = piece.regions[TOP]
+    assert {(item.name, item.binds) for item in region.names} == {("total", True), ("state", False), ("node", False)}
+    assert {(item.slot, item.binds) for item in region.slots} == {("name", True)}

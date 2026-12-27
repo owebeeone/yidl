@@ -15,8 +15,8 @@ There are three, matching the design's verification levels:
    names a supplied identifier must avoid. It answers for every class the
    concept can generate, as far as its model of composition is right.
 3. **Lean proof for a constructor.** Prove that no accepted field name can
-   break the generated `__init__`, for any number of fields. So far this
-   covers `yidl_undoable` only.
+   break the generated `__init__`, for any number of fields. It covers
+   `yidl_undoable`, and shows which names `yidl_lifecycle` still has to refuse.
 
 None is part of YIDL's product code, and none changes any package. Nothing
 generated is executed. Only the third needs Lean.
@@ -31,19 +31,28 @@ one-assembly check:
 
 | Package | In the derived set | Refused by the package | Changes the generated code | Not confirmed |
 | --- | ---: | ---: | ---: | ---: |
-| `yidl_undoable` | 17 | 2 | 15 | 0 |
-| `yidl_lifecycle` | 47 | 17 | 30 | 0 |
+| `yidl_undoable` | 22 | 2 | 20 | 0 |
+| `yidl_lifecycle` | 73 | 17 | 55 | 1 |
 
 The full sweep of every template identifier and builtin found no name that
-changes the generated code and lies outside the derived set: 0 of 293 names
-for Undoable and 0 of 526 for Lifecycle.
+changes the generated code and lies outside the derived set: 0 of 297 names
+for Undoable and 0 of 553 for Lifecycle, leaving out names that begin with two
+underscores.
+
+The one Lifecycle name not confirmed there, `default_factory_name`, does break
+a constructor in the third experiment.
+
+These figures replace smaller ones. An earlier version of the derivation had no
+rule for identifier slots, and the sweep hid that by trying those names with
+their `__astichi_arg__` suffix still attached. See
+[the correction](#correction-identifier-slots).
 
 The derived set for the **class name**:
 
 | Package | In the derived set | Refused by the package | Changes the generated code | Not confirmed |
 | --- | ---: | ---: | ---: | ---: |
-| `yidl_undoable` | 8 | 0 | 7 | 1 |
-| `yidl_lifecycle` | 33 | 0 | 32 | 1 |
+| `yidl_undoable` | 12 | 0 | 11 | 1 |
+| `yidl_lifecycle` | 50 | 0 | 49 | 1 |
 
 Deriving both sets takes 6 ms for Undoable and 12 ms for Lifecycle.
 
@@ -69,15 +78,19 @@ underscores.
 
 | Package | Names tried | Flagged | Refused by the package | Clean |
 | --- | ---: | ---: | ---: | ---: |
-| `yidl_undoable` | 284 | 7 | 33 | 244 |
-| `yidl_lifecycle` | 516 | 21 | 26 | 469 |
+| `yidl_undoable` | 297 | 12 | 33 | 252 |
+| `yidl_lifecycle` | 553 | 44 | 26 | 483 |
+
+The first sweep flagged 7 and 21. The other 5 and 23 are identifier slots, found
+later; see [the correction](#correction-identifier-slots). The rest of this
+section describes the first sweep.
 
 **Undoable.** The seven flagged names are `_HAS_DEFAULT_FACTORY`, `fact`,
 `field_name`, `property`, `schema`, `self` and `state`. They are the same
 seven that an earlier probe found by running generated classes, recorded in
 `dev-docs/FieldNameCollisionFindings.md` in the `yidl_undoable` repository.
 
-**Lifecycle.** Twenty of the 21 flagged names fail on a live class. The
+**Lifecycle.** Twenty of the first 21 flagged names fail on a live class. The
 twenty-first changes a comparison in the constructor with no effect found.
 
 | Field name | Observed on a live class |
@@ -131,6 +144,7 @@ place the name can land.
 | Comprehension variable | Comprehension variables in the scope the assembler inserts into, which it counts as bound there and renames the supplied name to avoid | Astichi, traced |
 | Value slot | Value slots of a template that also reads the supplied name, when the value is filled after the identifier | Astichi and YIDL, traced |
 | Enclosing value slot | Value slots of any template the supplied name is inserted into | Observed, not traced |
+| Identifier slot | Identifier slots of any template the supplied name is inserted into, and those of its own template filled after it | Observed with the native engine, not traced |
 
 A template's top level is not a scope. Its contents join the scope that holds
 the hole it is inserted into, through as many templates as it takes. A
@@ -177,7 +191,24 @@ Two class names are in a derived set and unconfirmed: `hash` in Undoable and
 `BaseException` in Lifecycle. The templates that read them were not reached by
 the class tried.
 
-### Two rules were written after seeing results
+### Correction: identifier slots
+
+A template marks a place for an identifier with a name such as
+`state_class_ref__astichi_arg__`. With Astichi's native engine, a field called
+`state_class_ref` inserted into that template is replaced by whatever fills the
+slot. The derivation missed this, and so did both sweeps, which tried
+`state_class_ref__astichi_arg__` but not `state_class_ref`. The comparison
+built for the Lean proof found it.
+
+- Lifecycle 0.1.2 accepts all of these names. On a live class,
+  `state_class_ref`, `tx_keys_for_map_name` and `default_value_name` fail with
+  the native engine and work with the Python engine.
+- Undoable 0.1.3 accepts five, `class_name_0`, `class_name_1`, `class_name_2`,
+  `current_class_0` and `working_class_0`. The two tried on a live class,
+  `class_name_0` and `current_class_0`, fail. Its current source starts these
+  slots with `_u_`, which it refuses.
+
+### Three rules were written after seeing results
 
 The first run used only the first five rules, with the value-slot rule not
 looking at binding order.
@@ -190,60 +221,106 @@ looking at binding order.
   order decides the outcome, so the rule now excludes a value slot only when
   it is filled after an identifier.
 
-So agreement on those three names was fitted. The four class shapes, the
+- It missed every identifier slot, as described above.
+
+So agreement on those names was fitted. The four class shapes, the
 double-underscore names and the class names were predicted.
 
 ## 3. Lean proof for a constructor
 
-This is Phase 1 of the
+These are Phases 1 and 2 of the
 [proof plan](../../../dev-docs/YidlNameIsolationProofPlan.md).
 
 [lean/ConstructorNames.lean](lean/ConstructorNames.lean) models one generated
-function: a fixed part, plus pieces inserted for each field. It knows nothing
-about any package. It proves two things:
+function: a fixed part, plus pieces inserted for each field, possibly inside
+each other. It knows nothing about any package. It proves:
 
 - **`isolated`**: a field name outside the computed list cannot change what any
   name in the function means. This holds for any selection of pieces, any number
   of fields and any different names.
-- **`tight`**: every name on the list breaks some class with one field, so the
-  list refuses nothing needlessly.
+- **`tight`** and **`tight_starts`**: every name on the list, and every start of
+  a name on it, breaks some class, so the list refuses nothing needlessly.
 
-[lean/UndoableConstructor.lean](lean/UndoableConstructor.lean) applies them to
-Undoable. It is generated from the package's templates and the refusal rule in
-its harvester. Lean accepts it only if the refusals cover the whole list.
+The list has six sources: names the constructor uses, names a scope inside it
+reads from it, value slots, identifier slots, comprehension variables, and the
+numbered names the assembler gives to repeated locals.
+
+[lean/UndoableConstructor.lean](lean/UndoableConstructor.lean) and
+[lean/LifecycleConstructor.lean](lean/LifecycleConstructor.lean) apply them.
+Both are generated from the package's templates and the refusal rule in its
+harvester. When the refusals do not cover the list, the file says so: it proves
+that the missing names are accepted, and that refusing them too would be enough.
 
 ### Results
 
-`yidl_undoable` at commit `4a54b97`, Lean 4.37.0, Astichi 1.1.5.
+`yidl_undoable` at commit `4a54b97`, `yidl_lifecycle` 0.1.2, Lean 4.37.0,
+Astichi 1.1.5.
 
 | Check | Result |
 | --- | --- |
-| Undoable's current refusals cover its constructor | Accepted by Lean |
-| The same check on released 0.1.3 | Rejected. Lean names `field_name`, `self` and `state`, which are the three known names that broke that constructor |
-| Model against generated code, full sweep, native engine | Agrees on all 15,738 classes on Python 3.12 and all 15,846 on 3.13. 192 of them collide in each |
-| The same with the constructor's own names, Python engine, 3.12 | Agrees on all 294 classes. In 150 the engine stops with its own error, and the model has a collision in each |
-| Ordinary names, Python engine, 3.13, two class shapes | Agrees on all 576 classes |
+| Undoable's current refusals cover its constructor | Yes |
+| The same for released Undoable 0.1.3 | No. Lean names `field_name`, `self`, `state` and five identifier slots |
+| Lifecycle's refusals cover its constructor | No. Lean names 44 names, and anything that starts with `value__astichi_scoped_` |
+| The same with those refused | Yes |
+| Leave out any one of the six rules | Lean proves that an accepted name then breaks a class |
+
+The model was then compared with generated code:
+
+| Package and names | Engine and Python | Classes | Disagreements |
+| --- | --- | ---: | ---: |
+| Lifecycle, the constructor's own names, all 183 class shapes | Native, 3.12 | 10,248 | 0 |
+| The same, a quarter of the shapes | Native, 3.13 | 2,576 | 0 |
+| The same, an eighth of the shapes on each | Python, 3.12 and 3.13 | 2,688 | 0 |
+| Undoable, the constructor's own names | Native, 3.12 | 684 | 0 |
+| The same, half the shapes | Python, 3.13 | 280 | 0 |
+| Lifecycle, every template identifier and builtin, 46 shapes that reach every template | Native, 3.12 and 3.13 | 51,888 | 8 |
+| Undoable, every template identifier and builtin | Native, 3.12 and 3.13 | 33,128 | 0 |
+
+The 8 are the names `current` and `working` as a parameter of a default factory.
+Lifecycle refuses both as field names and stops with its own error there.
+
+Every name on Lifecycle's list broke at least one generated class.
+
+A disagreement is something that goes wrong in generated code and that the
+model does not predict. The reverse is allowed and common: the assembler
+sometimes avoids a collision by renaming its own names, which the model does
+not count on.
 
 The comparison does not trust the model's own idea of scope. A class is
 generated with fresh names, to learn what each identifier is meant to refer to,
 and again with the names under test. Python's `symtable` then says which
-identifiers are local. The refused names are put in after the harvester has
-run, since they are the ones that collide.
+identifiers are local. The names a package refuses are let past its refusals,
+since they are the ones that collide.
+
+### What it found in Lifecycle 0.1.2
+
+The names the first two experiments had not reported, tried on live classes
+next to an ordinary name in the same class:
+
+| Field name | Class | Result |
+| --- | --- | --- |
+| `value__astichi_scoped_1` | Two binding fields, and a field whose factory reads this one | The factory receives `None`. No error |
+| `_Model_x_default` | A field `x` with a default and no constructor parameter | `x` holds the other field's value. No error |
+| `Model_State` | Declared without a value | Construction fails |
+| `group`, `_group` | A managed field with a default factory | Construction fails: `UnboundLocalError` |
+
+The second and third are outside the proof. It assumes that no field has a name
+the package builds from the class name or from another field.
 
 ### What this does not show
 
-- **It found nothing new.** The three names were known, and `derive.py` lists
-  them without Lean.
-- **Undoable's constructor is simple.** It reads nothing from outside itself, so
-  the rule about capturing an outside name is proved but was not exercised by
-  generated code.
+- **Lean does not check that the model is complete.** It accepted the model
+  before the identifier-slot rule was added. Only the comparison with generated
+  code showed that a rule was missing.
 - **It covers the constructor's own scope.** Default values are read in the class
   body, which is not modelled.
 - **The list of pieces a class uses is read from its fresh version.** The model
   does not predict which pieces YIDL selects. It covers every selection.
 - **The reading of templates is tested, not proved.** `constructor_model.py`
-  raises an error for a nested scope, a comprehension or any other form the
-  model lacks.
+  raises an error for any form the model lacks. The comparison also checks that
+  the pieces used account for every identifier in the constructor.
+- **Some of Lifecycle's refusals are left out.** Those that depend on the class
+  name are ignored, which can only make Lean ask for more.
 
 ## Run it
 
@@ -257,6 +334,7 @@ python derive_check.py undoable
 python derive_check.py lifecycle --sweep
 python constructor_check.py undoable
 python constructor_check.py undoable --sweep
+python constructor_check.py lifecycle --shard 0/8
 ```
 
 `check.py` with no names runs the full one-assembly sweep, which took about
@@ -270,12 +348,14 @@ builtin, so that a name the derivation missed would show. It exits with status
 1 if any flagged name lies outside the derived set.
 
 `constructor_check.py` compares the committed Lean file with the templates, runs
-Lean on it, and compares the model with generated code. It takes about 10
-seconds, or longer with `--sweep`. `--write` updates the Lean file after an
-intended template change. It exits with status 1 if any of the three fails.
+Lean on it, and compares the model with generated code. `--shard 0/8` compares
+an eighth of the names, so that eight can run side by side. `--write` updates
+the Lean file after an intended template change. It exits with status 1 if any
+of the three fails, or if the package accepts a name on the list. Lifecycle
+0.1.2 therefore always gives status 1.
 
 The tests need only the standard library and pytest. Those for the Lean proof
-skip when Lean or `yidl_undoable` is missing. From the repository root:
+skip when Lean or the package they need is missing. From the repository root:
 
 ```sh
 python -m pytest docs/validation/name_isolation -q
@@ -300,22 +380,23 @@ They are outside the configured test paths and do not run with the main suite.
   and the refusal rule into Lean data.
 - [constructor_observation.py](constructor_observation.py): what a generated
   constructor does with its names, from `symtable`. Standard library only.
+- [constructor_trace.py](constructor_trace.py): records which templates YIDL
+  used for one generated class.
 - [constructor_check.py](constructor_check.py): the driver for the Lean proof.
-- [test_constructor_names.py](test_constructor_names.py): 27 tests, mostly of
+- [test_constructor_names.py](test_constructor_names.py): 51 tests, mostly of
   changes that must make the proof or the comparison fail.
 - [test_isolation.py](test_isolation.py): 30 tests of the comparison on small
   hand-written modules. They fail under each of six deliberate breaks.
-- [test_derive.py](test_derive.py): 16 tests of the derivation on small
-  hand-written plans, one rule at a time. They fail under each of 18
-  deliberate breaks of the rules and the template reader.
+- [test_derive.py](test_derive.py): 19 tests of the derivation on small
+  hand-written plans, one rule at a time.
 
 ## What these experiments do not show
 
-- **The implication is proved for one constructor only.** Elsewhere, that a name
+- **The implication is proved for constructors only.** Elsewhere, that a name
   outside the derived set cannot change the generated code rests on the rules
   being complete. The evidence is that the full sweeps found no counterexample.
-- **Three rules restate assembler behaviour.** The comprehension-variable and
-  value-slot rules describe what Astichi 1.1.5 does, from tracing. They are
+- **Four rules restate assembler behaviour.** The comprehension-variable, value-slot
+  and identifier-slot rules describe what Astichi 1.1.5 does, from tracing or observation. They are
   not read from Astichi and would go stale without notice if it changed.
 - **Confirmation is by example.** A name is confirmed when some class shows
   the change. A derived name with no such class would be an over-approximation
@@ -352,6 +433,6 @@ They are outside the configured test paths and do not run with the main suite.
   bound before the identifiers is safe; the same slot bound after them is not.
 - Testing by example depends on the shapes tried. Four Lifecycle names needed
   a shape the sweep did not have, and the class name was never varied.
-- YIDL's compiled plan was enough for the Python rules. The three assembler
+- YIDL's compiled plan was enough for the Python rules. The four assembler
   rules had to be learned from behaviour, which is the case for Astichi
   reporting them or removing their cause.

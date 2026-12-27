@@ -9,12 +9,15 @@ import importlib
 import inspect
 import keyword
 import re
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from unittest import mock
 
-from constructor_model import Refusals, read_refusals
+from constructor_model import Refusals, SuppliedNames, read_refusals
+from templates import ARG_SUFFIX
 
 
 class Refused(Exception):
@@ -37,12 +40,33 @@ class Shape:
     declare: Callable[[str], type]
 
 
-def _reads(parameter: str) -> Callable[..., object]:
-    """Return a function whose only parameter has the given name."""
+def _reads(*parameters: str) -> Callable[..., object]:
+    """Return a function whose parameters have the given names."""
 
     namespace: dict[str, object] = {}
-    exec(f"def read({parameter}):\n    return {parameter}", namespace)  # noqa: S102 - the name is the test input
+    exec(f"def read({', '.join(parameters)}):\n    return 0", namespace)  # noqa: S102 - the names are the test input
     return namespace["read"]  # type: ignore[return-value]
+
+
+@dataclass(frozen=True)
+class ConstructorField:
+    """One field of a class whose constructor is examined."""
+
+    kind: str
+    options: Mapping[str, object] = dataclasses.field(default_factory=dict)
+    factory_reads: tuple[int | str, ...] | None = None
+    """Parameters of its default factory: another field by position, or a name. None for no factory."""
+    is_mapping: bool = False
+
+
+@dataclass(frozen=True)
+class ConstructorShape:
+    """A class whose constructor is examined, and which of its fields' names to vary."""
+
+    label: str
+    fields: tuple[ConstructorField, ...]
+    tested: tuple[int, ...]
+    options: Mapping[str, bool] = dataclasses.field(default_factory=dict)
 
 
 def _marker(make: Callable[..., object]) -> object:
@@ -63,7 +87,8 @@ def _template_identifiers(root: Path) -> set[str]:
         text = path.read_text(encoding="utf-8")
         bodies = re.findall(r"\$\[(.*?)\]\$", text, flags=re.S) + re.findall(r"`([^`]*)`", text)
         for body in bodies:
-            names.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", body))
+            found = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", body)
+            names.update(name.removesuffix(ARG_SUFFIX) for name in found)
     return names
 
 
@@ -127,6 +152,23 @@ class Package(ABC):
     @abstractmethod
     def field_facts(self, fields: tuple[FieldDeclaration, ...]) -> tuple[Mapping[str, object], ...]:
         """Return what the package hands its templates for each field, keyed by storage name."""
+
+    @abstractmethod
+    def field_refusals(self) -> Refusals:
+        """Return the rule the package applies to field names, read from its source."""
+
+    @property
+    @abstractmethod
+    def supplied_names(self) -> SuppliedNames:
+        """Return which plan properties carry a field's name, and how the built names end."""
+
+    @abstractmethod
+    def constructor_shapes(self) -> tuple[ConstructorShape, ...]:
+        """Return classes that between them use every template of the constructor."""
+
+    @abstractmethod
+    def generate_constructor(self, shape: ConstructorShape, names: tuple[str, ...]) -> ast.Module:
+        """Generate a class with these field names, including ones the package refuses."""
 
     def _declaration(self, fields: tuple[FieldDeclaration, ...], markers: object, class_name: str = "Model") -> type:
         body: dict[str, object] = {"__annotations__": {item.name: int for item in fields}}
@@ -195,9 +237,31 @@ class UndoablePackage(Package):
         return tuple(schema.fields)
 
     def field_refusals(self) -> Refusals:
-        """Return the rule the harvester applies to field names, read from its source."""
-
         return read_refusals(inspect.getsource(self._harvester), vars(self._harvester))
+
+    @property
+    def supplied_names(self) -> SuppliedNames:
+        return SuppliedNames(frozenset({"FieldName"}), {})
+
+    def constructor_shapes(self) -> tuple[ConstructorShape, ...]:
+        found: list[ConstructorShape] = []
+        neutral = ConstructorField(self.neutral_kind)
+        every = tuple(ConstructorField(kind) for kind in self.kinds)
+        for options in self.option_sets:
+            chosen = "+".join(name for name, value in options.items() if value) or "no options"
+            for index, kind in enumerate(self.kinds):
+                one = ConstructorField(kind)
+                found.append(ConstructorShape(f"{kind} then {neutral.kind}, {chosen}", (one, neutral), (0,), options))
+                found.append(ConstructorShape(f"{neutral.kind} then {kind}, {chosen}", (neutral, one), (1,), options))
+                found.append(ConstructorShape(f"every kind, testing {kind}, {chosen}", every, (index,), options))
+            pair = (neutral, ConstructorField("const"))
+            found.append(ConstructorShape(f"both of {neutral.kind} and const, {chosen}", pair, (0, 1), options))
+        return tuple(found)
+
+    def generate_constructor(self, shape: ConstructorShape, names: tuple[str, ...]) -> ast.Module:
+        placeholders = tuple(f"zq_{index}_name" for index in range(len(names)))
+        fields = tuple(FieldDeclaration(name, item.kind) for name, item in zip(placeholders, shape.fields, strict=True))
+        return self.generate_unrefused(fields, shape.options, dict(zip(placeholders, names, strict=True)))
 
     def generate_unrefused(
         self, fields: tuple[FieldDeclaration, ...], options: Mapping[str, bool], renaming: Mapping[str, str]
@@ -227,6 +291,8 @@ class LifecyclePackage(Package):
         self._harvest = lifecycle.harvest_lifecycle_definition
         self._generate = lifecycle._generate_lifecycle_ast
         self._refusal = lifecycle.LifecycleDefinitionError
+        self._harvester = importlib.import_module("yidl_lifecycle.lifecycle_harvester")
+        self._marker_rules = importlib.import_module("yidl_lifecycle.lifecycle_markers")
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -261,7 +327,114 @@ class LifecyclePackage(Package):
         return self._markers._generated_lifecycle_base_module().ASSEMBLY_CONCEPT
 
     def field_facts(self, fields: tuple[FieldDeclaration, ...]) -> tuple[Mapping[str, object], ...]:
-        return tuple(self._harvest(self._declaration(fields, self._markers)).field_facts)
+        try:
+            harvested = self._harvest(self._declaration(fields, self._markers))
+        except self._refusal as error:
+            raise Refused(str(error)) from error
+        return tuple(harvested.field_facts)
+
+    def field_refusals(self) -> Refusals:
+        # What it refuses because of the class's name, or only for some fields, is left out.
+        found = Refusals()
+        for module in (self._harvester, self._marker_rules):
+            found |= read_refusals(
+                inspect.getsource(module),
+                vars(module),
+                ("field name collides", "generated lifecycle helper", "field name uses a reserved"),
+            )
+        return found
+
+    @property
+    def supplied_names(self) -> SuppliedNames:
+        return SuppliedNames(
+            frozenset({"FieldName", "EvalFieldName", "ProviderName"}),
+            {
+                "DefaultValueParamName": "_default",
+                "EvalDefaultFactoryParamName": "_default_factory",
+                "StateClassName": "_State",
+                "TxKeysParamName": "_tx_keys",
+            },
+        )
+
+    def constructor_shapes(self) -> tuple[ConstructorShape, ...]:
+        neutral = ConstructorField("managed", {"default": 1})
+        settings: dict[str, tuple[Mapping[str, object], tuple[int | str, ...] | None]] = {
+            "required": ({}, None),
+            "with a default": ({"default": 1}, None),
+            "with a default, not a parameter": ({"default": 1, "init": False}, None),
+            "with a factory": ({}, ()),
+            "with a factory, not a parameter": ({"init": False}, ()),
+        }
+        stored = ("managed", "field", "const", "static", "owned", "binding", "initvar", "transient")
+        variants: dict[str, ConstructorField] = {
+            "classvar": ConstructorField("classvar", {"default": 1}),
+            "local_store": ConstructorField("local_store"),
+            "local_store with a default": ConstructorField("local_store", {"default": 1}),
+        }
+        for kind in stored:
+            for label, (options, reads) in settings.items():
+                variants[f"{kind} {label}"] = ConstructorField(kind, options, reads)
+                if kind in ("owned", "binding"):
+                    variants[f"mapping {kind} {label}"] = ConstructorField(kind, options, reads, is_mapping=True)
+        # A required parameter cannot follow one with a default, so the companion comes second.
+        found = [ConstructorShape(f"{label}, then managed", (one, neutral), (0,)) for label, one in variants.items()]
+        # The companion's own assembler-numbered local, and a second user of the same template.
+        binding = ConstructorField("binding", {"default": 1})
+        found += [
+            ConstructorShape(f"{label}, then two bindings", (one, binding, binding), (0,))
+            for label, one in variants.items()
+        ]
+        # The tested field's name is read again by another field's factory.
+        for kind in stored:
+            for label in ("with a factory", "with a factory, not a parameter"):
+                options, _ = settings[label]
+                reader = ConstructorField(kind, {**options, "allow_self_factory": True}, (0, "self", "cls"))
+                for source, one in variants.items():
+                    if source.startswith("initvar"):
+                        shape = f"{source}, then read by {kind} {label}"
+                        found.append(ConstructorShape(shape, (one, reader), (0,)))
+                stored_source = variants["field with a default"]
+                found.append(ConstructorShape(f"field read by {kind} {label}", (stored_source, reader), (0,)))
+        kept = ConstructorField("transient", {"default": 1, "working_default_factory": (0,)})
+        found.append(ConstructorShape("initvar kept for a working factory", (variants["initvar required"], kept), (0,)))
+        return tuple(shape for shape in found if self._accepts(shape))
+
+    def _accepts(self, shape: ConstructorShape) -> bool:
+        """Drop combinations the package itself does not allow, such as a static factory reading an initvar."""
+
+        try:
+            self.generate_constructor(shape, tuple(f"zq_{index}_name" for index in range(len(shape.fields))))
+        except Exception:  # noqa: BLE001 - refused at harvest or by an assembly diagnostic
+            return False
+        return True
+
+    def generate_constructor(self, shape: ConstructorShape, names: tuple[str, ...]) -> ast.Module:
+        def factory(reads: tuple[int | str, ...]) -> Callable[..., object]:
+            return _reads(*dict.fromkeys(names[item] if isinstance(item, int) else item for item in reads))
+
+        annotations: dict[str, object] = {}
+        values: dict[str, object] = {}
+        for name, item in zip(names, shape.fields, strict=True):
+            options = dict(item.options)
+            if item.factory_reads is not None:
+                options["default_factory"] = factory(item.factory_reads)
+            if isinstance(working := options.get("working_default_factory"), tuple):
+                options["working_default_factory"] = factory(working)
+            annotations[name] = dict[str, int] if item.is_mapping else int
+            values[name] = getattr(self._marker_rules, item.kind)(**options)
+        subject = type("Model", (), {"__annotations__": annotations, **values})
+
+        def allow(*_: object, **__: object) -> None:
+            return None
+
+        with (
+            mock.patch.object(self._harvester, "_reject_generated_name_collisions", allow),
+            mock.patch.object(self._harvester, "_reject_reserved_class_body_names", allow),
+            mock.patch.object(self._marker_rules, "_validate_name", allow),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("ignore")
+            return self._generate(self._harvest(subject))
 
     def shapes(self) -> tuple[Shape, ...]:
         markers = self._markers

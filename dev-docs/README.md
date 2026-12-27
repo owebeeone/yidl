@@ -36,7 +36,7 @@ Release planning does not override the canonical contracts.
 - [Domain-name isolation](YidlDomainNameIsolation.md) proposes a checked
   guarantee that a user's field name cannot change what a template's own
   names mean, with a [phased plan](YidlDomainNameIsolationPlan.md) and a
-  [plan to prove it in Lean](YidlNameIsolationProofPlan.md) for one constructor.
+  [plan to prove it in Lean](YidlNameIsolationProofPlan.md) for constructors.
 
 ## Cross-project work still in use
 

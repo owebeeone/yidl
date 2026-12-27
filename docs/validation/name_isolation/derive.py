@@ -70,6 +70,14 @@ class HostValueSlot(Reason):
 
 
 @dataclass(frozen=True)
+class IdentifierSlot(Reason):
+    template: str
+
+    def describe(self) -> str:
+        return f"an identifier slot of {self.template}, filled after the supplied name is in place"
+
+
+@dataclass(frozen=True)
 class BoundOnLookupPath(Reason):
     scope: str
     template: str
@@ -407,7 +415,24 @@ class Derivation:
                 for host in self._host_chain(use):
                     for name in self.pieces[host].value_slots:
                         add(name, HostValueSlot(host))
+                    for name in self.identifier_slots(host):
+                        add(name, IdentifierSlot(host))
+                for name in self.slots_filled_after(use, slots):
+                    add(name, IdentifierSlot(use.resource))
         return found
+
+    def identifier_slots(self, resource: str) -> set[str]:
+        """Return every slot of a template that receives an identifier."""
+
+        return {slot for use in self._uses_of.get(resource, []) for slot, _ in use.idents}
+
+    @staticmethod
+    def slots_filled_after(use: Use, slots: Iterable[str]) -> set[str]:
+        """Return the use's own identifier slots that are filled after the first of ``slots``."""
+
+        order = [slot for slot, _ in use.idents]
+        first = min((order.index(slot) for slot in slots), default=len(order))
+        return set(order[first + 1 :]) - set(slots)
 
     def _host_chain(self, use: Use) -> set[str]:
         """Return every template the use is inserted into, directly or through another."""

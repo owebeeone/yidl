@@ -180,6 +180,19 @@ class _Reader(ast.NodeVisitor):
     def visit_Name(self, node: ast.Name) -> None:
         self._identifier(node.id, isinstance(node.ctx, (ast.Store, ast.Del)))
 
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        # ``astichi_pass(name)._ = value`` assigns to the outer ``name``.
+        if (
+            node.attr in ("_", "astichi_v")
+            and isinstance(node.ctx, (ast.Store, ast.Del))
+            and isinstance(node.value, ast.Call)
+            and _marker(node.value) in ("astichi_pass", "astichi_import")
+            and (name := _first_name(node.value)) is not None
+        ):
+            self._identifier(name, True)
+        else:
+            self.generic_visit(node)
+
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self._identifier((alias.asname or alias.name).split(".")[0], True)
